@@ -3,7 +3,7 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Una entrada por día de despliegue,
 con los commits de `main`. Lo más reciente, arriba.
 
-## 2026-11-30 — `cb438f5..75db6d6` (en producción 11:19 CST; reglas RTDB de #314 publicadas)
+## 2026-11-30 — `cb438f5..fdcdf0f` (en producción: 75db6d6 a las 11:19, 3be98d5 a las 12:12, fdcdf0f a las 13:48 CST; reglas RTDB de #314 publicadas)
 
 ### Agregado
 - Permisos por persona (#314): Familia o Administrador, que elige el dueño con `POST /equipos/miembros/rol`
@@ -33,6 +33,11 @@ con los commits de `main`. Lo más reciente, arriba.
   vuelve a avisar y se autoriza después con `/sensores` o en la app («Ignorados»). KB 04 y 14.
 
 ### Arreglado
+- `/sensores`: un sensor sin autorizar sale «⏳ … (sin autorizar)» y uno ignorado «⏳ … (ignorado)»; antes salían en
+  verde como los autorizados (#313).
+- Senti: «¿Cómo agrego un sensor?», «¿Qué puede hacer un familiar administrador?» y «¿Cómo deshago un sensor que
+  ignoré?» contestaban «no encontré información» o algo equivocado. Eran títulos de la KB (14 y 12) que la búsqueda
+  no relacionaba con la pregunta.
 - Sensor de puerta (#341, reporte de Pedro): `door_open` entra como `alarm_triggered`. Antes la puerta hacía
   sonar la central pero en Telegram solo llegaba «Puerta/ventana abierta», sin pregunta de bengala (la central se
   quedaba esperando), sin botones ni recordatorios y sin Alarming. `test_bengala_nombres.py`.
