@@ -12,7 +12,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Optional, Dict, Any, List, Callable, TYPE_CHECKING
+from typing import Optional, Dict, Any, List, Callable, Tuple, TYPE_CHECKING
 from functools import wraps
 import firebase_admin
 import telegram
@@ -124,6 +124,14 @@ def teclado_sensores(device_id: str, sensores) -> Optional[InlineKeyboardMarkup]
             filas.append([InlineKeyboardButton(f"✅ Autorizar {s.sensor_id}",
                                                callback_data=f"auth_{mac}_{s.sensor_id}")])
     return InlineKeyboardMarkup(filas) if filas else None
+
+
+def estado_sensor(sensor, ignorados=()) -> Tuple[str, str]:
+    """#313: icono y aviso de un sensor en /sensores. Uno en cuarentena no sale
+    en verde aunque la central lo oiga: ⏳ «sin autorizar» (o «ignorado»)."""
+    if sensor.authorized:
+        return ("🟢" if sensor.active else "🔴"), ""
+    return "⏳", " _(ignorado)_" if sensor.sensor_id in ignorados else " _(sin autorizar)_"
 
 
 def teclado_autorizar(device_id: str, sensor_id: str) -> InlineKeyboardMarkup:
@@ -1694,11 +1702,13 @@ class TelegramBot:
 
             if sensors_list and sensors_list.sensors:
                 response += f"📻 *SENSORES LORA* ({sensors_list.active_sensors}/{sensors_list.total_sensors})\n"
+                ignorados = (self.firebase_manager.pendientes_ignorados(device_id)
+                             if any(not s.authorized for s in sensors_list.sensors) else set())
 
                 for i, sensor in enumerate(sensors_list.sensors):
                     is_last = (i == len(sensors_list.sensors) - 1)
                     prefix = "└─" if is_last else "├─"
-                    status_icon = "🟢" if sensor.active else "🔴"
+                    status_icon, aviso = estado_sensor(sensor, ignorados)
 
                     # Formatear tiempo desde última vez visto
                     if sensor.last_seen_sec < 60:
@@ -1709,7 +1719,7 @@ class TelegramBot:
                         last_seen = f"{sensor.last_seen_sec // 3600}h"
 
                     type_icon = sensor.get_type_icon()
-                    response += f"{prefix} {status_icon} {type_icon} *{sensor.name}*\n"
+                    response += f"{prefix} {status_icon} {type_icon} *{sensor.name}*{aviso}\n"
 
                     detail_prefix = "    " if is_last else "│   "
                     response += f"{detail_prefix}RSSI: {sensor.rssi} dBm | Visto: hace {last_seen}\n"

@@ -214,6 +214,24 @@ def test_teclado_de_sensores():
     assert datos == [f"sdel_{MAC}_MOV-A", f"auth_{MAC}_MOV-B"]
 
 
+def test_sensores_en_cuarentena_no_salen_en_verde():
+    """#313: PUE-PRUEBA1 ignorado y sin autorizar salia 🟢 como uno autorizado."""
+    from mqtt_protocol import SensorInfo
+    from telegram_bot import estado_sensor
+    from test_retro_banco import _fm as fm_arbol
+    fm = fm_arbol({"ESP32": {MAC: {"Pendientes": {"PUE-PRUEBA1": {"tipo": "PUE", "ignorado": True},
+                                                  "MOV-B": {"tipo": "MOV"}}}}})
+    ignorados = fm.pendientes_ignorados(MAC)
+    assert ignorados == {"PUE-PRUEBA1"}
+    sala = SensorInfo("MOV-A", "Sala", "MOV", True, 0, "", 0, True)
+    assert estado_sensor(sala, ignorados) == ("🟢", "")
+    assert estado_sensor(SensorInfo("MOV-A", "Sala", "MOV", False, 0, "", 0, True))[0] == "🔴"
+    assert estado_sensor(SensorInfo("PUE-PRUEBA1", "Sensor PUE 2", "PUE", True, 0, "", 0, False),
+                         ignorados) == ("⏳", " _(ignorado)_")
+    assert estado_sensor(SensorInfo("MOV-B", "", "MOV", True, 0, "", 0, False),
+                         ignorados) == ("⏳", " _(sin autorizar)_")
+
+
 def test_callback_cabe_en_telegram():
     for b in teclado_autorizar(MAC, "MOV-ABCDEFGH").inline_keyboard[0]:
         assert len(b.callback_data.encode()) <= 64

@@ -250,6 +250,17 @@ class FirebaseManager:
             logger.error(f"No se pudo ignorar el sensor pendiente {sensor_id} de {device_id}: {e}")
             return False
 
+    def pendientes_ignorados(self, device_id: str) -> set:
+        """#313: ids de `Pendientes` con ignorado=true, para marcarlos en /sensores."""
+        if not self.is_available():
+            return set()
+        try:
+            datos = self.db.reference(f"ESP32/{normalizar_mac(device_id)}/Pendientes").get() or {}
+            return {sid for sid, p in datos.items() if isinstance(p, dict) and p.get("ignorado")}
+        except Exception as e:
+            logger.error(f"No se pudieron leer los pendientes de {device_id}: {e}")
+            return set()
+
     def quitar_pendiente(self, device_id: str, sensor_id: str) -> None:
         if not self.is_available() or not sensor_id:
             return
