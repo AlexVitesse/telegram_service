@@ -3,7 +3,7 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Una entrada por día de despliegue,
 con los commits de `main`. Lo más reciente, arriba.
 
-## 2026-11-30 — `cb438f5..fdcdf0f` (en producción: 75db6d6 a las 11:19, 3be98d5 a las 12:12, fdcdf0f a las 13:48 CST; reglas RTDB de #314 publicadas)
+## 2026-11-30 — `cb438f5..6f6f847` (en producción: 75db6d6 11:19, 3be98d5 12:12, fdcdf0f 13:48, 466ee19 ~15:05, 6f6f847 15:20 CST; reglas RTDB de #314 publicadas)
 
 ### Agregado
 - Permisos por persona (#314): Familia o Administrador, que elige el dueño con `POST /equipos/miembros/rol`
@@ -33,6 +33,14 @@ con los commits de `main`. Lo más reciente, arriba.
   vuelve a avisar y se autoriza después con `/sensores` o en la app («Ignorados»). KB 04 y 14.
 
 ### Arreglado
+- El aviso de Chat ID inválido (relleno como «1234») sale una vez por valor, no en cada lectura de chats.
+- `test_botones_alarma.py` vuelve a pasar y entra en la suite del despliegue.
+
+### Revertido
+- `8b14890` (#309, margen de 5 s tras un `system_armed` «local»): estuvo de ~15:05 a 15:20. Al armar por la red
+  local la central manda el INICIO de la cuenta también con «local», y la telemetría de la cuenta puso `Estado=False`
+  unos 55 s (solo LORA Test). Revertido en `6f6f847`.
+
 - `/sensores`: un sensor sin autorizar sale «⏳ … (sin autorizar)» y uno ignorado «⏳ … (ignorado)»; antes salían en
   verde como los autorizados (#313).
 - Senti: «¿Cómo agrego un sensor?», «¿Qué puede hacer un familiar administrador?» y «¿Cómo deshago un sensor que
