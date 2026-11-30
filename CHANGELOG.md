@@ -3,7 +3,7 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Una entrada por día de despliegue,
 con los commits de `main`. Lo más reciente, arriba.
 
-## Sin desplegar — en `dev`
+## 2026-11-30 — `cb438f5..75db6d6` (en producción 11:19 CST; reglas RTDB de #314 publicadas)
 
 ### Agregado
 - Permisos por persona (#314): Familia o Administrador, que elige el dueño con `POST /equipos/miembros/rol`
@@ -33,6 +33,9 @@ con los commits de `main`. Lo más reciente, arriba.
   vuelve a avisar y se autoriza después con `/sensores` o en la app («Ignorados»). KB 04 y 14.
 
 ### Arreglado
+- Sensor de puerta (#341, reporte de Pedro): `door_open` entra como `alarm_triggered`. Antes la puerta hacía
+  sonar la central pero en Telegram solo llegaba «Puerta/ventana abierta», sin pregunta de bengala (la central se
+  quedaba esperando), sin botones ni recordatorios y sin Alarming. `test_bengala_nombres.py`.
 - Una telemetría hecha durante la cuenta de salida (`armed=false` a propósito) que llegaba tarde podía marcar como
   desarmada una central armada: pasado el margen, medido con la hora del VPS, llamaba a `set_armed_state(False)`, que
   escribe `Estado` (#309; el 25-nov dejó `Telemetry.armed=false` en LORA Test; el 26-nov se midieron 37 s de
