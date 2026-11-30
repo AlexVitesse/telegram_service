@@ -31,6 +31,7 @@ def _bot(sonando=(), devices=(A, B)):
     fm = MagicMock()
     fm.get_authorized_devices = MagicMock(return_value=list(devices))
     fm.get_authorized_chats = MagicMock(return_value=[CHAT])
+    fm.centrales_familia = MagicMock(return_value=[])   # #308: control = vinculadas + familia
     fm.get_device_location = MagicMock(side_effect=lambda d: f"casa-{d[:2]}")
     real = FirebaseManager.__new__(FirebaseManager)
     real._get_all_devices = lambda: {d: {} for d in devices}
