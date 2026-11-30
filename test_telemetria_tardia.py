@@ -79,6 +79,28 @@ def test_sin_hora_en_la_central_se_queda_como_antes():
     h.device_manager.set_armed_state.assert_called_once_with(MAC, False)
 
 
+def test_tras_el_fin_de_la_cuenta_cuenta_a_los_pocos_segundos():
+    """30-nov, LORA Test: «local» a las 12:48:05 y Telemetry.armed en false hasta
+    las 12:49:22: el «local» volvia a abrir salida + 5 s."""
+    h = _handler()
+    ahora = int(time.time())
+    h._handle_event(json.dumps({"deviceId": MAC, "eventType": "system_armed",
+                                "timestamp": ahora - 15, "data": {"source": "local"}}))
+    h.device_manager.set_armed_state.reset_mock()
+    _telemetria(h, ahora - 5, True)              # 10 s despues del fin de la cuenta
+    h.device_manager.set_armed_state.assert_called_once_with(MAC, True)
+
+
+def test_al_abrir_la_cuenta_sigue_el_margen_largo():
+    h = _handler()
+    ahora = int(time.time())
+    h._handle_event(json.dumps({"deviceId": MAC, "eventType": "system_armed",
+                                "timestamp": ahora - 15, "data": {"source": "remote"}}))
+    h.device_manager.set_armed_state.reset_mock()
+    _telemetria(h, ahora - 5, False)             # dentro de la cuenta: no desarma
+    h.device_manager.set_armed_state.assert_not_called()
+
+
 if __name__ == "__main__":
     pruebas = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     fallos = 0

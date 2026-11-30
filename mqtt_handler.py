@@ -290,10 +290,14 @@ class MqttHandler:
                 self.device_manager.set_armed_state(event.device_id, True)
                 self.last_arm_event_time[event.device_id] = time.time()
                 self.last_arm_event_ts[event.device_id] = event.timestamp if event.timestamp > 1_600_000_000 else time.time()
+                # Solo "remote"/"schedule" abren la cuenta de salida; "local" es su
+                # final y keypad/alexa/boot arman al momento (#309, 30-nov).
+                self._con_cuenta()[event.device_id] = event.data.get("source") in ("remote", "schedule")
             elif event.event_type == EventType.SYSTEM_DISARMED:
                 self.device_manager.set_armed_state(event.device_id, False)
                 self.last_arm_event_time[event.device_id] = time.time()
                 self.last_arm_event_ts[event.device_id] = event.timestamp if event.timestamp > 1_600_000_000 else time.time()
+                self._con_cuenta()[event.device_id] = False
             # La bengala se cuenta cuando la central lo confirma, venga de donde
             # venga la orden (app, Telegram, red local). Antes solo los botones de
             # Telegram la marcaban: tras deshabilitar y habilitar desde la app el
@@ -437,13 +441,17 @@ class MqttHandler:
             exit_time = self.device_exit_time.get(telemetry.device_id, 60)  # Default 60s
             grace_period = exit_time + 5  # tiempo_bomba + 5 segundos de margen
             time_since_event = time.time() - last_event_time
-            should_update_armed_state = time_since_event > grace_period
-            # Y por la hora de la central: el mensaje puede llegar tarde (37 s
+            # Con hora de la central manda ella: el mensaje puede llegar tarde (37 s
             # medidos el 26-nov) y uno de la cuenta de salida trae armed=false.
-            if telemetry.timestamp > 1_600_000_000:
-                ultimo = self.last_arm_event_ts.get(telemetry.device_id, 0)
-                if telemetry.timestamp < ultimo + grace_period:
-                    should_update_armed_state = False
+            # El margen largo solo tras abrir la cuenta; tras su final ("local") o
+            # un armado/desarmado al momento, 5 s. Antes el «local» volvia a abrir
+            # salida + 5 s y Telemetry.armed seguia en false ~75 s ya protegida.
+            ultimo = self.last_arm_event_ts.get(telemetry.device_id)
+            if telemetry.timestamp > 1_600_000_000 and ultimo is not None:
+                margen = grace_period if self._con_cuenta().get(telemetry.device_id, True) else 5
+                should_update_armed_state = telemetry.timestamp >= ultimo + margen
+            else:
+                should_update_armed_state = time_since_event > grace_period
 
             # Informar al DeviceManager sobre el estado de armado y otra info de telemetria
             if should_update_armed_state:
@@ -1047,6 +1055,12 @@ class MqttHandler:
                 "port": datos["port"], "actualizado": datos["actualizado"]})
         self.firebase_manager.update_data(f"ESP32/{device_id}", {"Local": None if nodo.get("miembros") else datos})
         logger.info(f"{device_id}: credenciales del modo local guardadas")
+
+    def _con_cuenta(self) -> Dict[str, bool]:
+        """Por central: si el ultimo armado abrio la cuenta de salida (#309)."""
+        if not hasattr(self, "_ultimo_con_cuenta"):
+            self._ultimo_con_cuenta = {}
+        return self._ultimo_con_cuenta
 
     def _ya_visto(self, event: MqttEvent) -> bool:
         """True si este id de evento ya se proceso (QoS 1 puede repetirlo)."""
