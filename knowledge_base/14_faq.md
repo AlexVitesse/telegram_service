@@ -107,7 +107,9 @@ En la app, Perfil > "Chat ID de Telegram" > "Abrir el bot". En Telegram pulsa "I
 
 Los sensores LoRa son de bajo consumo energetico. La duracion de la bateria depende del modelo del sensor y la frecuencia de uso. El sistema no mide el nivel de bateria, pero con el comando /sensores en Telegram puedes ver cada sensor, su senal y hace cuanto se escucho por ultima vez; un sensor que lleva mucho sin oirse puede tener la bateria agotada.
 
-## Que es un sensor nuevo o en cuarentena?
+## Como agrego, vinculo o autorizo un sensor nuevo? Que es un sensor nuevo o en cuarentena?
+
+Para agregar un sensor (movimiento o puerta), la bengala o el teclado: enciendelo con el Master ya conectado y autorizalo cuando te llegue el aviso "Sensor nuevo". No se hace por Bluetooth ni desde "Agregar": eso es solo para el Master.
 
 Por seguridad, cuando el Master escucha un sensor LoRa que no conoce, no lo deja disparar la alarma hasta que el dueño lo autorice. Al dueño le llega una notificacion "Sensor nuevo" y un mensaje privado de Telegram con botones. Se autoriza de dos formas:
 - En la app: ficha del equipo > "Sensores nuevos" > "Autorizar".
