@@ -159,5 +159,26 @@ def run_tests():
     return failures
 
 
+def test_avisa_una_vez_por_valor():
+    """30-nov: el mismo relleno («1234») llenaba el log en cada lectura."""
+    import logging
+    from chat_id_utils import normalize_chat_id, _avisados
+    _avisados.clear()
+    avisos = []
+    h = logging.Handler(); h.emit = lambda r: avisos.append(r.getMessage())
+    lg = logging.getLogger("chat_id_utils"); lg.addHandler(h)
+    nivel = lg.level; lg.setLevel(logging.WARNING)   # el archivo pone CRITICAL arriba
+    try:
+        for _ in range(5):
+            assert normalize_chat_id("hola chatid") == ""
+        assert normalize_chat_id("1111") == ""
+    finally:
+        lg.removeHandler(h); lg.setLevel(nivel)
+    assert len([a for a in avisos if "hola chatid" in a]) == 1, avisos
+    assert len([a for a in avisos if "1111" in a]) == 1, avisos
+    print("  [OK] un aviso por valor invalido")
+
+
 if __name__ == "__main__":
+    test_avisa_una_vez_por_valor()
     sys.exit(0 if run_tests() == 0 else 1)

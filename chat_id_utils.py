@@ -28,6 +28,12 @@ from typing import Union
 
 logger = logging.getLogger(__name__)
 
+#: Valores ya avisados. Cada lectura de chats pasa por aqui (varias por comando)
+#: y el mismo «1234» llenaba el log. Se avisa una vez por valor; si el usuario
+#: lo cambia, el nuevo valor se vuelve a avisar.
+# ponytail: crece con cada valor malo distinto; son unos pocos y se vacia al reiniciar.
+_avisados: set = set()
+
 # Positivo, exactamente 13 digitos, empieza con "100".
 # Coincide con el rango de IDs de supergrupo cuando se les saca el "-".
 _STRIPPED_SUPERGROUP_RE = re.compile(r"^100\d{10}$")
@@ -130,11 +136,13 @@ def normalize_chat_id(chat_id: ChatIdLike, *, auto_fix: bool = True) -> str:
 
     # Paso 2: validar plausibilidad. Si no parece chat ID real, descartar.
     if not is_plausible_telegram_chat_id(s):
-        logger.warning(
-            "⚠️ Chat ID invalido o placeholder descartado: %r. "
-            "El usuario probablemente metio basura en un campo obligatorio de la app.",
-            s,
-        )
+        if s not in _avisados:
+            _avisados.add(s)
+            logger.warning(
+                "⚠️ Chat ID invalido o placeholder descartado: %r (se ignora; no se vuelve a avisar). "
+                "Probablemente es relleno de cuando el campo era obligatorio en la app.",
+                s,
+            )
         return ""
 
     return s
