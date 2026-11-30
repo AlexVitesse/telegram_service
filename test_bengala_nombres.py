@@ -63,3 +63,16 @@ h.device_manager.set_armed_state(MAC, False)
 evento("alarm_triggered", '{"sensorId": "MANUAL", "sensorName": "Disparo remoto"}')
 assert h.device_manager.is_armed(MAC) is True
 print("ok alarma desarmada queda armada")
+
+
+# 30-nov (Pedro): la puerta disparaba la alarma en la central, pero el VPS
+# trataba door_open como un aviso suelto: sin pregunta de bengala, botones,
+# recordatorios ni Alarming. Ahora entra como alarm_triggered.
+vistos = []
+h._on_event_callback = vistos.append
+h.device_manager.set_alarming_state(MAC, False)
+evento("door_open", '{"sensorId": "PUE-1", "sensorName": "Puerta cocina"}')
+assert vistos[-1].event_type == EventType.ALARM_TRIGGERED
+assert vistos[-1].data["sensorName"] == "Puerta cocina"
+assert h.device_manager.get_device_info(MAC)["is_alarming"] is True
+print("ok puerta = alarma")

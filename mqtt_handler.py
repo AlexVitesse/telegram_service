@@ -241,6 +241,14 @@ class MqttHandler:
 
             event = MqttEvent.from_json(payload)
 
+            # El firmware solo manda door_open al DISPARAR la alarma por una
+            # puerta (sirena y, si toca, bengala o pregunta). Con su propio tipo
+            # se quedaba en un aviso suelto: sin botones, sin pregunta de bengala
+            # (la central se quedaba esperando la respuesta), sin recordatorios
+            # ni Alarming, y su push se podia descartar. Pedro, 30-nov.
+            if event.event_type == EventType.DOOR_OPEN:
+                event.event_type = EventType.ALARM_TRIGGERED.value
+
             # Actualizar device_id si no estaba configurado
             if not self.device_id and event.device_id:
                 self.device_id = event.device_id
