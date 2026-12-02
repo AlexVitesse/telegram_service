@@ -252,6 +252,7 @@ def _leer(firebase) -> dict:
         _leer_entregas(),
     )
     datos["registro_desde"] = uso.desde()
+    datos["encuestas"] = uso.encuestas()
     datos["generado"] = int(time.time())
     return datos
 
@@ -527,6 +528,12 @@ body.mini .cuerpo{margin-left:112px}
 .en-t .th,.en-t .fila{grid-template-columns:minmax(160px,1.1fr) minmax(150px,1fr) 112px minmax(180px,1.6fr) minmax(130px,1fr)}
 .sc small{display:block;color:var(--tx2);font-size:12px}
 .chips{display:flex;flex-wrap:wrap;gap:4px}
+.ec-t .th,.ec-t .fila{grid-template-columns:minmax(160px,1.1fr) 96px minmax(200px,2fr) 104px 124px}
+.ec-t .fila.mala{box-shadow:inset 3px 0 var(--rojo);padding-left:12px}
+.est5{color:var(--acento2);letter-spacing:1px;white-space:nowrap}.est5 i{font-style:normal;color:var(--gris)}
+.barras{display:grid;gap:6px;max-width:min(420px,100%);margin:4px 0 16px}
+.bar{display:grid;grid-template-columns:72px minmax(0,1fr) 24px;gap:12px;align-items:center;font-size:12px}
+.pista{height:8px;border-radius:4px;background:var(--velo);overflow:hidden}.pista b{display:block;height:100%;background:linear-gradient(90deg,var(--acento),var(--acento2))}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:10px;background:rgba(255,255,255,.06);font-size:12px;color:inherit;text-decoration:none;white-space:nowrap}
 .sc a.chip{text-decoration:none}
 a.chip:hover{background:rgba(255,122,26,.2)}
@@ -573,7 +580,7 @@ body.abierta .ficha,body.abierta .velo{display:block}
  .pliega{display:none}.lado .t{opacity:1!important}body.mini .cuerpo{margin-left:0}
  .lado,body.mini .lado{top:auto;left:0;right:0;bottom:0;width:auto;border-radius:20px 20px 0 0;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:#161514;overflow:visible}
  .logo,.ayuda{display:none}
- .nav{grid-template-columns:repeat(5,1fr)}
+ .nav{grid-template-columns:repeat(6,1fr)}
  .nav a{flex-direction:column;gap:4px;padding:4px;font-size:12px;line-height:1.25;text-align:center;position:relative}
  .nav [aria-current]{background:none}
  .nav .n{position:absolute;top:0;left:50%;margin-left:8px;min-width:20px;height:20px;padding:0 4px}
@@ -613,6 +620,7 @@ body.abierta .ficha,body.abierta .velo{display:block}
   <a href="#centrales"><span class="cu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg></span><span class="t">Centrales</span></a>
   <a href="#cuentas"><span class="cu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4"/><path d="M2 21a8 8 0 0 1 13-6M17 16l5 5M22 16l-5 5"/></svg></span><span class="t">Cuentas</span></a>
   <a href="#entregas"><span class="cu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10"/></svg></span><span class="t">Entregas</span></a>
+  <a href="#encuestas"><span class="cu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.700 5.800 6.300.700-4.700 4.300 1.300 6.200L12 17l-5.600 3 1.300-6.200L3 9.500l6.300-.700z"/></svg></span><span class="t">Encuestas</span></a>
  </nav>
  <button class="pliega" id="pliega" aria-label="Plegar menú"><span class="cu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></span><span class="t">Plegar menú</span></button>
 </aside>
@@ -663,6 +671,13 @@ body.abierta .ficha,body.abierta .velo{display:block}
  <div class="th" aria-hidden="true"><span>Cliente</span><span>Equipo</span><span>Cambio</span><span>Situación</span><span>Cuenta</span></div>
  <div id="l-entregas"></div>
 </section>
+
+<section class="tj sc ec-t" id="v-encuestas" aria-label="Encuestas" hidden>
+ <div class="cab"><div><h3 id="n-ec"></h3><div class="sub">La app pregunta cada 30 días. Con 2★ o menos llega aviso por Telegram.</div></div></div>
+ <div class="barras" id="barras"></div>
+ <div class="th" aria-hidden="true"><span>Cliente</span><span>Calificación</span><span>Comentario</span><span>Fecha</span><span>Contacto</span></div>
+ <div id="l-encuestas"></div>
+</section>
 </main>
 </div>
 <div class="velo" id="velo"></div>
@@ -672,14 +687,14 @@ body.abierta .ficha,body.abierta .velo{display:block}
 <script>
 const D=__DATOS__,AHORA=D.generado,DIA=86400,REG=D.registro_desde;
 // Registradas = con dueño. Las sin dueño (no reclamadas o nodos rotos) no cuentan en resumen ni cola.
-const TODAS=D.centrales,C=TODAS.filter(r=>r.registrada),SD=TODAS.filter(r=>!r.registrada),CU=D.cuentas||[],EN=D.entregas||[];
+const TODAS=D.centrales,C=TODAS.filter(r=>r.registrada),SD=TODAS.filter(r=>!r.registrada),CU=D.cuentas||[],EN=D.entregas||[],EC=D.encuestas||[];
 const PORMAC=Object.fromEntries(TODAS.map(r=>[r.mac,r]));
 // Con menos de 30 días de registro, «no ha armado» puede ser solo falta de datos.
 const JOVEN=!REG||AHORA-REG<30*DIA,DREG=REG?Math.floor((AHORA-REG)/DIA):0;
 const NOM={activo:"Activa",riesgo:"En riesgo",dormido:"Dormida",sin_conexion:"Sin conexión"};
 const NOMS={activo:"Activas",riesgo:"En riesgo",dormido:"Dormidas",sin_conexion:"Sin conexión"};
 const FU={remote:"App o Telegram",schedule:"Horario",keypad:"Teclado",alexa:"Alexa","?":"Otro"};
-const VISTAS={resumen:["Resumen","Resumen de la flota"],llamar:["Por llamar","Cola de llamadas"],centrales:["Centrales","Centrales registradas"],cuentas:["Cuentas","Cuentas de la app"],entregas:["Entregas","Equipos entregados"]};
+const VISTAS={resumen:["Resumen","Resumen de la flota"],llamar:["Por llamar","Cola de llamadas"],centrales:["Centrales","Centrales registradas"],cuentas:["Cuentas","Cuentas de la app"],entregas:["Entregas","Equipos entregados"],encuestas:["Encuestas","Satisfacción de clientes"]};
 const URG=/sin conexión|falsas|sin señal|se cae/i;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -842,6 +857,19 @@ function listas(){
    <span class="quien"><span><b>${esc(c.cliente)}</b><small>${esc(c.email||"sin correo")}</small></span></span>
    <span class="chips">${c.centrales.map(x=>{const r=PORMAC[x.mac];return `<a class="chip" href="#centrales/${encodeURIComponent(x.mac)}"><span class="est ${r.estado}" title="${NOM[r.estado]}"></span>${esc(r.nombre)}${x.rol==="familia"?"<i>familiar</i>":""}</a>`}).join("")||'<span class="mu">Sin central</span>'}</span>
    <span>${c.alta?fecha(c.alta):"—"}</span><span>${hace(c.app)}</span><span class="cto">${contacto(c)}</span></div>`).join("")||`<div class="vacio">${nada}</div>`}
+ if(vista==="encuestas"){
+  const porUid=Object.fromEntries(CU.map(c=>[c.uid,c])),E=EC.filter(e=>!q||[e.comentario,(porUid[e.uid]||{}).cliente,(porUid[e.uid]||{}).email].join(" ").toLowerCase().includes(q));
+  // Ultima respuesta de cada cuenta: el promedio no lo inflan los que contestan mas veces.
+  const ult=Object.values(Object.fromEntries([...EC].reverse().map(e=>[e.uid,e]))),n=[0,0,0,0,0,0];ult.forEach(e=>n[e.estrellas]++);
+  const prom=ult.length?(ult.reduce((a,e)=>a+e.estrellas,0)/ult.length).toFixed(1):"—",mx=Math.max(1,...n);
+  $("n-ec").textContent=`${prom} ★ · ${pl(ult.length,"cliente","clientes")}`;
+  $("barras").innerHTML=[5,4,3,2,1].map(k=>`<div class="bar"><span class="est5">${"★".repeat(k)}<i>${"★".repeat(5-k)}</i></span><span class="pista"><b style="width:${n[k]/mx*100}%"></b></span><span class="num">${n[k]}</span></div>`).join("");
+  $("l-encuestas").innerHTML=E.map(e=>{const c=porUid[e.uid]||{cliente:e.uid,centrales:[]};return `<div class="fila${e.estrellas<=2?" mala":""}">
+   <span class="quien"><span><b>${esc(c.cliente)}</b><small>${esc(c.email||"")}</small></span></span>
+   <span class="est5">${"★".repeat(e.estrellas)}<i>${"★".repeat(5-e.estrellas)}</i></span>
+   <span>${esc(e.comentario)||'<span class="mu">Sin comentario</span>'}</span>
+   <span>${fecha(e.ts)}<small>${esc(e.plataforma)} ${esc(e.version)}</small></span>
+   <span class="cto">${c.uid?contacto(c):""}</span></div>`}).join("")||`<div class="vacio">${q?nada:"Todavía no hay respuestas."}</div>`}
  if(vista==="entregas"){
   const oke=e=>!q||Object.values(e).join(" ").toLowerCase().includes(q),porUid=Object.fromEntries(CU.map(c=>[c.uid,c]));
   $("l-entregas").innerHTML=EN.filter(oke).map(e=>{const c=porUid[e.uid];return `<div class="fila">

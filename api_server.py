@@ -41,6 +41,7 @@ import ai_handler
 import comandos_app
 import knowledge_qa
 import panel
+import uso
 from api_limites import Limitador, normalizar_pregunta
 from config import config
 from mqtt_protocol import escape_md, normalizar_mac
@@ -724,6 +725,58 @@ class ApiSenti:
                 logger.error("No se pudo avisar por Telegram a %s: %s", chat, e)
 
     # ------------------------------------------------------------------
+    # Encuesta de satisfaccion (#363): /encuesta
+    # ------------------------------------------------------------------
+
+    async def encuesta(self, request: web.Request) -> web.Response:
+        """{"estrellas": 1-5, "comentario"?, "version"?, "plataforma"?} -> uso.db.
+
+        Con 2 estrellas o menos avisa al equipo por Telegram: es la gente a la
+        que si hay que llamar.
+        """
+        uid, error = await self._uid_obligatorio(request)
+        if error is not None:
+            return error
+        try:
+            cuerpo = await request.json()
+        except (json.JSONDecodeError, ValueError):
+            return web.json_response({"error": "El cuerpo no es JSON."}, status=400)
+        cuerpo = cuerpo if isinstance(cuerpo, dict) else {}
+        estrellas = cuerpo.get("estrellas")
+        if type(estrellas) is not int or not 1 <= estrellas <= 5:
+            return web.json_response({"error": "Estrellas de 1 a 5."}, status=400)
+        comentario = str(cuerpo.get("comentario") or "").strip()[:500]
+        version = str(cuerpo.get("version") or "")[:20]
+        plataforma = str(cuerpo.get("plataforma") or "")[:10]
+        try:
+            nueva = await asyncio.to_thread(uso.guardar_encuesta, uid, estrellas, comentario, version, plataforma)
+        except Exception as e:
+            logger.error("No se pudo guardar la encuesta de %s: %s", uid, e)
+            return web.json_response({"error": "No se pudo guardar. Inténtalo de nuevo."}, status=503)
+        if nueva and estrellas <= 2:
+            await self._avisar_encuesta_mala(uid, estrellas, comentario)
+        return web.json_response({"ok": True})
+
+    async def _avisar_encuesta_mala(self, uid: str, estrellas: int, comentario: str) -> None:
+        admin = config.telegram.admin_chat_id
+        if not admin or not hasattr(self._bot, "send_message"):
+            return
+        try:
+            u = await asyncio.to_thread(self._firebase.db.reference(f"Usuarios/{uid}").get) or {}
+        except Exception:
+            u = {}
+        u = u if isinstance(u, dict) else {}
+        quien = u.get("userName") or u.get("email") or uid
+        texto = (f"⚠️ *Cliente insatisfecho* ({'★' * estrellas}{'☆' * (5 - estrellas)})\n"
+                 f"👤 {escape_md(str(quien))}\n"
+                 + (f"💬 {escape_md(comentario)}\n" if comentario else "")
+                 + "Ver en el panel → Encuestas")
+        try:
+            await self._bot.send_message(admin, texto, "Markdown", skip_anti_spam=True)
+        except Exception as e:
+            logger.error("No se pudo avisar de la encuesta de %s: %s", uid, e)
+
+    # ------------------------------------------------------------------
     # CORS
     # ------------------------------------------------------------------
 
@@ -780,6 +833,7 @@ class ApiSenti:
         app.router.add_post("/equipos/unirse", self.unirse)
         app.router.add_post("/equipos/miembros/quitar", self.quitar_miembro)
         app.router.add_post("/equipos/miembros/rol", self.rol_miembro)
+        app.router.add_post("/encuesta", self.encuesta)
         app.router.add_route("OPTIONS", "/{cualquiera:.*}", self._preflight)
 
         self._runner = web.AppRunner(app, access_log=None)

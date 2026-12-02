@@ -32,7 +32,21 @@ CREATE TABLE IF NOT EXISTS eventos (
 CREATE INDEX IF NOT EXISTS ix_eventos_mac_ts ON eventos (mac, ts);
 -- QoS 1 entrega "al menos una vez": el mismo event_id puede llegar dos veces.
 CREATE UNIQUE INDEX IF NOT EXISTS ux_eventos_id ON eventos (mac, event_id) WHERE event_id != '';
+-- Encuesta de satisfaccion de la app (#363): una fila por respuesta.
+CREATE TABLE IF NOT EXISTS encuestas (
+    ts         INTEGER NOT NULL,
+    uid        TEXT    NOT NULL,
+    estrellas  INTEGER NOT NULL CHECK (estrellas BETWEEN 1 AND 5),
+    comentario TEXT    NOT NULL DEFAULT '',
+    version    TEXT    NOT NULL DEFAULT '',
+    plataforma TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_encuestas_uid_ts ON encuestas (uid, ts);
 """
+
+#: Una respuesta por cuenta en este plazo: la app pregunta cada 30 dias, y un
+#: doble toque o un reintento no debe contar dos veces.
+ENCUESTA_MIN_SEG = 20 * 3600
 
 #: eventType del firmware -> tipo del registro. Lo demas no se guarda.
 _TIPOS = {
@@ -82,6 +96,30 @@ def registrar_reconexion(mac: str, segundos_fuera: int, ruta: str = None) -> Non
             "INSERT INTO eventos (ts, mac, tipo, dato) VALUES (?,?,?,?)",
             (int(time.time()), mac, "reconexion", int(segundos_fuera or 0)),
         )
+
+
+def guardar_encuesta(uid: str, estrellas: int, comentario: str = "", version: str = "",
+                     plataforma: str = "", ahora: Optional[float] = None, ruta: str = None) -> bool:
+    """Guarda una respuesta. False si la cuenta ya contesto hace menos de ENCUESTA_MIN_SEG."""
+    ahora = int(ahora or time.time())
+    with _con(ruta) as c:
+        if c.execute("SELECT 1 FROM encuestas WHERE uid = ? AND ts > ?",
+                     (uid, ahora - ENCUESTA_MIN_SEG)).fetchone():
+            return False
+        c.execute(
+            "INSERT INTO encuestas (ts, uid, estrellas, comentario, version, plataforma) VALUES (?,?,?,?,?,?)",
+            (ahora, uid, int(estrellas), comentario, version, plataforma),
+        )
+    return True
+
+
+def encuestas(ruta: str = None) -> list:
+    """Todas las respuestas, la mas reciente primero (pocas: una por cliente al mes)."""
+    with _con(ruta) as c:
+        filas = c.execute(
+            "SELECT ts, uid, estrellas, comentario, version, plataforma FROM encuestas ORDER BY ts DESC"
+        ).fetchall()
+    return [dict(zip(("ts", "uid", "estrellas", "comentario", "version", "plataforma"), f)) for f in filas]
 
 
 def desde(ruta: str = None) -> Optional[int]:
@@ -160,4 +198,9 @@ if __name__ == "__main__":
     assert r["caidas_30d"] == 1 and r["min_fuera_30d"] == 10, r
     assert r["ultimo"]["armado"] == t0
     assert r["pulso"][29] == 1 and r["pulso"][19] == 1 and sum(r["pulso"]) == 2, r["pulso"]
+    assert guardar_encuesta("u1", 2, "suena sola", "8.2.2", "android", ahora=t0, ruta=tmp)
+    assert not guardar_encuesta("u1", 5, ahora=t0 + 60, ruta=tmp)  # doble toque
+    assert guardar_encuesta("u1", 4, ahora=t0 + 30 * 86400, ruta=tmp)
+    e = encuestas(ruta=tmp)
+    assert [x["estrellas"] for x in e] == [4, 2] and e[1]["comentario"] == "suena sola", e
     print("uso.py OK")

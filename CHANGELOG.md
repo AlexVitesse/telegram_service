@@ -3,6 +3,15 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Una entrada por día de despliegue,
 con los commits de `main`. Lo más reciente, arriba.
 
+## Sin desplegar (rama `dev`) — encuesta de satisfacción (#363)
+
+### Agregado
+- `POST /encuesta` (token de Firebase): `{"estrellas": 1-5, "comentario"?, "version"?, "plataforma"?}` → tabla
+  `encuestas` de `uso.db`. Una respuesta por cuenta cada 20 h (un doble toque no cuenta dos veces). Con 2★ o menos
+  avisa por Telegram a `TELEGRAM_ADMIN_CHAT_ID` con el nombre y el comentario.
+- `/panel`: vista «Encuestas» con promedio (última respuesta de cada cliente), barras 5★→1★ y la lista con
+  comentario y contacto; las de 2★ o menos marcadas en rojo.
+
 ## Sin desplegar (rama `dev`) — panel: cuentas y entregas
 
 ### Cambiado
