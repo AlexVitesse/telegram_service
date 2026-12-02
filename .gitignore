@@ -50,3 +50,6 @@ esp32_simulator.py
 schedule_config.json
 pending_commands.json
 pending_commands.json.tmp
+
+# Registro de uso del panel (datos de clientes)
+uso.db

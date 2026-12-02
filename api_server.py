@@ -40,6 +40,7 @@ from aiohttp import web
 import ai_handler
 import comandos_app
 import knowledge_qa
+import panel
 from api_limites import Limitador, normalizar_pregunta
 from config import config
 from mqtt_protocol import escape_md, normalizar_mac
@@ -771,6 +772,8 @@ class ApiSenti:
         app = web.Application(middlewares=[self._cors])
         app.router.add_post("/preguntar", self.preguntar)
         app.router.add_get("/salud", self.salud)
+        app.router.add_get("/panel", self.panel)
+        app.router.add_post("/panel/mensaje", self.panel_mensaje)
         app.router.add_post("/equipos/reclamar", self.reclamar)
         app.router.add_post("/equipos/borrar", self.borrar)
         app.router.add_post("/equipos/invitar", self.invitar)
@@ -796,6 +799,13 @@ class ApiSenti:
             )
 
         self._tarea_url = asyncio.create_task(self.publicar_url())
+
+    async def panel(self, request: web.Request) -> web.Response:
+        """Panel de clientes del equipo (ver panel.py)."""
+        return await panel.manejar(request, self._firebase, self._ip(request))
+
+    async def panel_mensaje(self, request: web.Request) -> web.Response:
+        return await panel.mensaje(request, self._bot, self._ip(request))
 
     async def _preflight(self, request: web.Request) -> web.Response:
         return web.Response(status=204, headers=self._cabeceras_cors(request))

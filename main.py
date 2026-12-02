@@ -24,6 +24,7 @@ import time as _time
 from typing import Dict, Any, Optional
 
 import dns_respaldo
+import uso
 dns_respaldo.activar()  # antes que Firebase/Telegram: si el DNS del router falla, resuelve por DoH
 
 from config import config
@@ -285,6 +286,14 @@ class AlarmBridgeService:
                 event.data["source"] = "schedule"
                 del self._pending_scheduled[event.device_id]
 
+        # Panel del equipo (/panel): quien usa la alarma. Un fallo aqui no
+        # puede tapar el aviso.
+        try:
+            uso.registrar_evento(event.device_id, event.event_type, event.data,
+                                 event.timestamp or None, event.event_id)
+        except Exception as e:
+            logger.error(f"[{event.device_id}] No se pudo registrar el uso: {e}")
+
         # Delegar al TelegramBot que tiene la lógica de confirmación de bengala
         if self._loop and self.telegram.is_running():
             asyncio.run_coroutine_threadsafe(
@@ -323,6 +332,11 @@ class AlarmBridgeService:
 
     def _handle_device_reconnect(self, device_id: str):
         """Maneja reconexión de un dispositivo"""
+        try:
+            desde = self.device_manager.devices_state.get(device_id, {}).get("offline_desde", 0)
+            uso.registrar_reconexion(device_id, _time.time() - desde if desde else 0)
+        except Exception as e:
+            logger.error(f"[{device_id}] No se pudo registrar la reconexión: {e}")
         # Obtener ubicación desde Firebase (más confiable)
         location = firebase_manager.get_device_location(device_id) or "Desconocida"
 

@@ -3,6 +3,20 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Una entrada por día de despliegue,
 con los commits de `main`. Lo más reciente, arriba.
 
+## Sin desplegar (rama `dev`) — panel de clientes
+
+### Agregado
+- Registro de uso (`uso.py`, SQLite `uso.db`, ruta en `USO_DB`): armados y desarmados con su fuente (sin los
+  duplicados `local`/`boot`), alarmas, fin de alarma, reinicios y reconexiones con segundos fuera. Dedup por
+  `event_id` (QoS 1). Lo llena `main.py` (`_handle_event`, `_handle_device_reconnect`). Empieza vacío: no hay
+  histórico anterior.
+- `GET /panel`: tablero del equipo (HTTP Basic, cuentas en `PANEL_USUARIOS=juan:clave,...`; sin la variable, 404;
+  10 fallos en 15 min bloquean la IP). Vistas Resumen, Por llamar, Centrales y Cuentas sin central; ficha por
+  central; semáforo activa/en riesgo/dormida/sin conexión y motivos para llamar. Cruza Firebase Auth, RTDB y `uso.db`.
+- `POST /panel/mensaje {"telegram","texto"}`: el equipo escribe al cliente con el bot («💬 Equipo Sentinel: …»).
+  Exige la cabecera `X-Panel: 1` (protección CSRF). La respuesta del cliente le llega al bot.
+- `test_panel.py` (6 pruebas).
+
 ## 2026-11-30 — `cb438f5..6f6f847` (en producción: 75db6d6 11:19, 3be98d5 12:12, fdcdf0f 13:48, 466ee19 ~15:05, 6f6f847 15:20 CST; reglas RTDB de #314 publicadas)
 
 ### Agregado
