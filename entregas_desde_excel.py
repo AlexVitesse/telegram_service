@@ -3,6 +3,8 @@
 Uso: python entregas_desde_excel.py "entrga de 2v SG.xlsx" [entregas.json]
 Lee, en la hoja «Control de equipos», la primera tabla con encabezado «Siglas | Nombre | solicitud de cambio | que modulos tienen | ...».
 El JSON lleva nombres de clientes: va fuera de git; subirlo al VPS con scp.
+OJO: desde el 2-dic el equipo edita cambio/situacion/retro en el panel (se guardan en este mismo JSON).
+Volver a convertir el Excel y subirlo PISA esas ediciones: bajar antes el JSON del VPS si hay que conservarlas.
 """
 import json
 import sys

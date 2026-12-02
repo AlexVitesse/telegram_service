@@ -229,3 +229,24 @@ def test_mensaje_por_telegram(monkeypatch):
 
     asyncio.run(probar())
     assert enviados == [("123", "💬 Equipo Sentinel:\n\nhola")]
+
+
+def test_editar_entrega(tmp_path):
+    ruta = str(tmp_path / "entregas.json")
+    with open(ruta, "w", encoding="utf-8") as f:
+        json.dump([{"nombre": "Ana", "cambio": "No a solicitado", "situacion": "x", "retro": "", "equipo": "kit"},
+                   {"nombre": "Luis", "cambio": "solicito cambio", "situacion": "y", "retro": ""}], f)
+    e = panel.editar_entrega(1, "Luis", {"cambio": "Cambio entregado", "situacion": "  instalado  ", "i": 1},
+                             "juan", ruta=ruta, ahora=AHORA)
+    assert e["cambio"] == "Cambio entregado" and e["situacion"] == "instalado"
+    assert e["editado"] == {"por": "juan", "ts": AHORA}
+    with open(ruta, encoding="utf-8") as f:
+        guardado = json.load(f)
+    assert guardado[1] == e and guardado[0]["situacion"] == "x"  # la otra fila intacta
+    for i, nombre, cambios, error in ((0, "Luis", {}, LookupError), (9, "Ana", {}, LookupError),
+                                      (0, "Ana", {"cambio": "otra cosa"}, ValueError)):
+        try:
+            panel.editar_entrega(i, nombre, cambios, "juan", ruta=ruta)
+            assert False, (i, nombre)
+        except error:
+            pass

@@ -827,6 +827,7 @@ class ApiSenti:
         app.router.add_get("/salud", self.salud)
         app.router.add_get("/panel", self.panel)
         app.router.add_post("/panel/mensaje", self.panel_mensaje)
+        app.router.add_post("/panel/entrega", self.panel_entrega)
         app.router.add_post("/equipos/reclamar", self.reclamar)
         app.router.add_post("/equipos/borrar", self.borrar)
         app.router.add_post("/equipos/invitar", self.invitar)
@@ -860,6 +861,9 @@ class ApiSenti:
 
     async def panel_mensaje(self, request: web.Request) -> web.Response:
         return await panel.mensaje(request, self._bot, self._ip(request))
+
+    async def panel_entrega(self, request: web.Request) -> web.Response:
+        return await panel.entrega(request, self._ip(request))
 
     async def _preflight(self, request: web.Request) -> web.Response:
         return web.Response(status=204, headers=self._cabeceras_cors(request))

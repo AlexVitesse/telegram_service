@@ -307,6 +307,64 @@ async def mensaje(request: web.Request, bot, ip: str) -> web.Response:
     return web.json_response({"ok": True})
 
 
+#: Lo que el equipo puede cambiar de una entrega desde el panel; lo demas viene del Excel.
+CAMBIOS = ("No ha solicitado", "Solicitó cambio", "Cambio entregado")
+
+
+def editar_entrega(i: int, nombre: str, cambios: dict, usuario: str,
+                   ruta: str = None, ahora: Optional[float] = None) -> dict:
+    """Cambia `cambio`, `situacion` y `retro` de la entrega i y guarda. Lanza ValueError / LookupError.
+
+    `nombre` tiene que coincidir con el de la fila i: si otro la movio (o se recargo el Excel)
+    entre que se abrio el panel y se guardo, no se pisa la fila equivocada.
+    """
+    ruta = ruta or ENTREGAS
+    with open(ruta, encoding="utf-8") as f:
+        lista = json.load(f)
+    if not (0 <= i < len(lista)) or lista[i].get("nombre") != nombre:
+        raise LookupError("La lista cambió. Recarga el panel.")
+    e = lista[i]
+    if "cambio" in cambios:
+        if cambios["cambio"] not in CAMBIOS:
+            raise ValueError("Cambio no válido")
+        e["cambio"] = cambios["cambio"]
+    for campo in ("situacion", "retro"):
+        if campo in cambios:
+            e[campo] = str(cambios[campo] or "").strip()[:300]
+    e["editado"] = {"por": usuario, "ts": int(ahora or time.time())}
+    # Escribir aparte y renombrar: un corte a medias no deja el JSON roto.
+    tmp = ruta + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(lista, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, ruta)
+    return e
+
+
+async def entrega(request: web.Request, ip: str) -> web.Response:
+    """POST /panel/entrega {"i", "nombre", "cambio"?, "situacion"?, "retro"?}. Mismo login que /panel/mensaje."""
+    if not _cuentas():
+        raise web.HTTPNotFound()
+    usuario = autorizado(request.headers.get("Authorization", ""), ip)
+    if not usuario or request.headers.get("X-Panel") != "1":
+        return web.json_response({"error": "No autorizado"}, status=401)
+    try:
+        cuerpo = await request.json()
+        i = int(cuerpo["i"])
+    except Exception:
+        return web.json_response({"error": "Petición no válida"}, status=400)
+    try:
+        # ponytail: sin candado; el panel lo usan 2 personas y una edicion tarda milisegundos.
+        e = editar_entrega(i, str(cuerpo.get("nombre") or ""), cuerpo, usuario)
+    except LookupError as x:
+        return web.json_response({"error": str(x)}, status=409)
+    except ValueError as x:
+        return web.json_response({"error": str(x)}, status=400)
+    except FileNotFoundError:
+        return web.json_response({"error": "Falta entregas.json en el servidor"}, status=404)
+    logger.info("Panel: %s editó la entrega de %s", usuario, e.get("nombre"))
+    return web.json_response({"ok": True, "entrega": e})
+
+
 PLANTILLA = r"""<!doctype html>
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -520,6 +578,9 @@ body.mini .cuerpo{margin-left:112px}
 @keyframes sale{from{opacity:0;transform:scale(.96) translateY(-4px)}}
 .pop h4{margin:0;font-size:14px;font-weight:700;color:var(--hi)}.pop .mu{font-size:12px;overflow-wrap:anywhere}
 .pop .acc{margin-top:12px}.pop textarea{width:100%;margin-top:12px;min-height:96px;padding:8px 12px;border-radius:12px;border:1px solid rgba(226,232,240,.3);background:#141210;color:var(--hi);font:inherit;resize:vertical}
+.pop .et{display:grid;gap:4px;margin-top:12px;font-size:12px;color:var(--tx2)}.pop .et textarea{margin-top:0;min-height:64px}.pop .et .campo{width:100%;height:36px}
+.sit{display:flex;align-items:center;justify-content:space-between;gap:8px}.sit .ct{flex:none}
+.mot.ok{color:var(--ok)}
 .pop .res{margin-top:8px;font-size:12px}.pop .res.ok{color:var(--ok)}.pop .res.mal{color:var(--rojo-tx)}
 .vacio{padding:24px;text-align:center;color:var(--tx2)}
 .sc .th,.sc .fila{grid-template-columns:minmax(140px,1fr) minmax(120px,1fr) minmax(140px,1fr);cursor:default}
@@ -667,7 +728,7 @@ body.abierta .ficha,body.abierta .velo{display:block}
 </section>
 
 <section class="tj sc en-t" id="v-entregas" aria-label="Entregas" hidden>
- <div class="cab"><div><h3 id="n-en"></h3><div class="sub">Lista de Pedro. «Cuenta» enlaza con la app cuando el nombre coincide.</div></div></div>
+ <div class="cab"><div><h3 id="n-en"></h3><div class="sub">Lista de Pedro. El lápiz cambia la situación. «Cuenta» enlaza con la app cuando el nombre coincide.</div></div></div>
  <div class="th" aria-hidden="true"><span>Cliente</span><span>Equipo</span><span>Cambio</span><span>Situación</span><span>Cuenta</span></div>
  <div id="l-entregas"></div>
 </section>
@@ -683,7 +744,7 @@ body.abierta .ficha,body.abierta .velo{display:block}
 <div class="velo" id="velo"></div>
 <aside class="tj ficha" id="ficha" aria-label="Ficha de la central"></aside>
 <div class="tip" id="tip" hidden></div>
-<div class="pop" id="pop" role="dialog" aria-label="Contactar" hidden></div>
+<div class="pop" id="pop" role="dialog" aria-label="Contactar o editar" hidden></div>
 <script>
 const D=__DATOS__,AHORA=D.generado,DIA=86400,REG=D.registro_desde;
 // Registradas = con dueño. Las sin dueño (no reclamadas o nodos rotos) no cuentan en resumen ni cola.
@@ -733,6 +794,25 @@ const IC_M='<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9
 const contacto=r=>{const k=KS.push(r)-1;return [r.email&&`<button class="ct" data-c="correo" data-k="${k}" aria-label="Correo a ${esc(r.cliente)}" data-tip="${esc(r.email)}">${ico(IC_M)}</button>`,
  r.telegram&&`<button class="ct" data-c="tg" data-k="${k}" aria-label="Telegram a ${esc(r.cliente)}" data-tip="Escribir por el bot">${ico(IC_T)}</button>`].filter(Boolean).join("")||'<span class="mu" style="font-size:12px">Sin contacto</span>'};
 const pop=$("pop");
+const IC_E='<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/>';
+function editar(b){const i=+b.dataset.ed,e=EN[i],cam=/^solicit/i.test(e.cambio||"")?"Solicitó cambio":/entregado/i.test(e.cambio||"")?"Cambio entregado":"No ha solicitado";
+ pop.innerHTML=`<h4>${esc(e.nombre)}</h4><p class="mu">${esc(e.equipo||"")}</p>
+  <label class="et">Cambio<select class="campo" id="e-cam">${["No ha solicitado","Solicitó cambio","Cambio entregado"].map(o=>`<option${o===cam?" selected":""}>${o}</option>`).join("")}</select></label>
+  <label class="et">Situación<textarea id="e-sit" maxlength="300">${esc(e.situacion||"")}</textarea></label>
+  <label class="et">Retroalimentación<input class="campo" id="e-ret" maxlength="300" value="${esc(e.retro||"")}"></label>
+  <div class="acc"><button class="btn pri" id="env">Guardar</button><button class="btn" id="can">Cancelar</button></div><p class="res" id="res" role="status"></p>`;
+ pop.hidden=false;const b2=b.getBoundingClientRect();
+ pop.style.left=Math.max(8,Math.min(innerWidth-pop.offsetWidth-8,b2.right-pop.offsetWidth))+"px";
+ pop.style.top=(b2.bottom+pop.offsetHeight+8>innerHeight?Math.max(8,b2.top-pop.offsetHeight-8):b2.bottom+8)+"px";
+ const res=(t,ok)=>{$("res").textContent=t;$("res").className="res "+(ok?"ok":"mal")};
+ $("e-sit").focus();$("can").onclick=()=>pop.hidden=true;
+ $("env").onclick=async()=>{$("env").disabled=true;res("Guardando…",true);
+  try{const q=await fetch("panel/entrega",{method:"POST",headers:{"Content-Type":"application/json","X-Panel":"1"},
+    body:JSON.stringify({i,nombre:e.nombre,cambio:$("e-cam").value,situacion:$("e-sit").value,retro:$("e-ret").value})});
+   const j=await q.json().catch(()=>({}));
+   if(q.ok){Object.assign(e,j.entrega);res("✓ Guardado",true);setTimeout(()=>{pop.hidden=true;listas()},700)}
+   else{res(j.error||"No se pudo guardar",false);$("env").disabled=false}}
+  catch(x){res("Sin conexión con el servidor",false);$("env").disabled=false}}}
 function contactar(b){const r=KS[b.dataset.k],tg=b.dataset.c==="tg",sal=`Hola ${(r.cliente||"").split(" ")[0]}, te escribimos del equipo de Sentinel Guard. `;
  pop.innerHTML=tg?`<h4>Telegram a ${esc(r.cliente)}</h4><p class="mu">Lo envía el bot de Sentinel; la respuesta le llega al bot.</p>
   <textarea id="txt" maxlength="1500">${esc(sal)}</textarea><div class="acc"><button class="btn pri" id="env">Enviar</button><button class="btn" id="can">Cancelar</button></div><p class="res" id="res" role="status"></p>`
@@ -875,8 +955,9 @@ function listas(){
   $("l-entregas").innerHTML=EN.filter(oke).map(e=>{const c=porUid[e.uid];return `<div class="fila">
    <span class="quien"><span><b>${esc(e.nombre)}</b><small>${esc(e.siglas||"")}</small></span></span>
    <span>${esc(e.equipo||"—")}<small>${e.cuantos?pl(e.cuantos,"equipo","equipos"):""}</small></span>
-   <span>${/^solicit/i.test(e.cambio||"")?'<span class="mot urg">Pidió cambio</span>':'<span class="mu">No</span>'}</span>
-   <span>${esc(e.situacion||"—")}${e.retro?`<small>Retro: ${esc(e.retro)}</small>`:""}</span>
+   <span>${/^solicit/i.test(e.cambio||"")?'<span class="mot urg">Pidió cambio</span>':/entregado/i.test(e.cambio||"")?'<span class="mot ok">Cambiado</span>':'<span class="mu">No</span>'}</span>
+   <span class="sit"><span>${esc(e.situacion||"—")}${e.retro?`<small>Retro: ${esc(e.retro)}</small>`:""}${e.editado?`<small>Editó ${esc(e.editado.por)} · ${fecha(e.editado.ts)}</small>`:""}</span>
+    <button class="ct" data-ed="${EN.indexOf(e)}" aria-label="Editar entrega de ${esc(e.nombre)}" data-tip="Editar">${ico(IC_E)}</button></span>
    <span>${c?`<a class="chip" href="#cuentas" data-q="${esc(c.email||c.cliente)}">${esc(c.cliente)} · ${pl(c.centrales.length,"central","centrales")}</a>`:'<span class="mu">Sin cuenta</span>'}</span></div>`}).join("")
    ||`<div class="vacio">${q?nada:"Falta cargar entregas.json en el servidor."}</div>`}}
 
@@ -921,6 +1002,7 @@ function pinta(){
 addEventListener("hashchange",ruta);
 document.addEventListener("click",e=>{
  const c=e.target.closest("[data-c]");if(c){contactar(c);return}
+ const ed=e.target.closest("[data-ed]");if(ed){editar(ed);return}
  if(!pop.hidden&&!e.target.closest("#pop"))pop.hidden=true;
  const f=e.target.closest("[data-f]");if(f){filtro=f.dataset.f;if(f.tagName==="BUTTON")listas()}
  const fc=e.target.closest("[data-fc]");if(fc){filtroCu=fc.dataset.fc;listas()}

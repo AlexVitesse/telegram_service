@@ -3,7 +3,15 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Una entrada por día de despliegue,
 con los commits de `main`. Lo más reciente, arriba.
 
-## Sin desplegar (rama `dev`) — encuesta de satisfacción (#363)
+## Sin desplegar (rama `dev`) — entregas editables en el panel
+
+### Agregado
+- `/panel` → Entregas: lápiz por fila para cambiar «Cambio» (No ha solicitado / Solicitó cambio / Cambio entregado),
+  «Situación» y «Retroalimentación». `POST /panel/entrega` (mismo login y cabecera `X-Panel` que `/panel/mensaje`)
+  guarda en `entregas.json` (escritura atómica) con quién y cuándo editó; si la fila no coincide con el nombre, 409.
+  Volver a convertir el Excel con `entregas_desde_excel.py` pisa estas ediciones.
+
+## 2026-12-02 — `7f8bfbe..831f62d` (en producción ≈15:06 CST) — encuesta de satisfacción (#363)
 
 ### Agregado
 - `POST /encuesta` (token de Firebase): `{"estrellas": 1-5, "comentario"?, "version"?, "plataforma"?}` → tabla
