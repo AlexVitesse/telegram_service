@@ -119,12 +119,32 @@ def test_semaforo_y_motivos():
         assert trozo in m, (trozo, m)
     assert c["AA_03"]["estado"] == "sin_conexion"
     assert "hace 5 días" in c["AA_03"]["motivos"][0]
-    assert [s["cliente"] for s in d["sin_central"]] == ["Sin central"]
+    cu = {x["uid"]: x for x in d["cuentas"]}
+    assert cu["u5"]["centrales"] == []
+    assert cu["u4"]["centrales"] == [{"mac": "AA_01", "rol": "familia"}]
+    assert cu["u1"]["centrales"] == [{"mac": "AA_01", "rol": "dueno"}]
+
+
+def test_sin_dueno_y_entregas():
+    esp32, usuarios, auth, horarios, resumen = datos_ejemplo()
+    esp32["AA_0"] = {"Nombre": "AA_0"}  # MAC cortada, nadie la reclamo
+    entregas = [{"nombre": "Ana Pérez"}, {"nombre": "Ana"}, {"nombre": "condor"}, {"nombre": "Nadie Conocido"}]
+    d = panel.armar_filas(esp32, usuarios, auth, horarios, resumen, AHORA, entregas)
+    c = {r["mac"]: r for r in d["centrales"]}
+    assert c["AA_01"]["registrada"] and not c["AA_0"]["registrada"]
+    assert [e["uid"] for e in d["entregas"]] == ["u1", None, None, None]
+    # sin acentos y por correo: 'Jesus Arias' -> jesus.arias.condor@gmail.com
+    cu = [{"uid": "j", "cliente": "jesus.arias.condor@gmail.com", "email": "jesus.arias.condor@gmail.com"}]
+    assert panel.cruzar_entregas([{"nombre": "Jesús Arias"}], cu)[0]["uid"] == "j"
 
 
 if __name__ == "__main__":
     # python test_panel.py <salida.html>: pagina de muestra con datos falsos.
-    d = panel.armar_filas(*datos_ejemplo(), AHORA)
+    esp32, *resto = datos_ejemplo()
+    esp32["AA_9"] = {"Nombre": "AA_9"}
+    d = panel.armar_filas(esp32, *resto, AHORA, [
+        {"siglas": "APP", "nombre": "Ana Pérez", "cambio": "solicito cambio", "equipo": "1 version", "cuantos": 1, "situacion": "en posesion y no instalado", "retro": ""},
+        {"siglas": "RN", "nombre": "Rosa Nieto", "cambio": "No a solicitado", "equipo": "kit 6", "cuantos": 1, "situacion": "instalado", "retro": "si"}])
     d.update(registro_desde=AHORA - 45 * DIA, generado=AHORA)
     pag = panel.PLANTILLA.replace("__DATOS__", json.dumps(d, ensure_ascii=False)).replace("__USUARIO__", "juan")
     open(sys.argv[1], "w", encoding="utf-8").write(pag)

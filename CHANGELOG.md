@@ -3,7 +3,18 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Una entrada por día de despliegue,
 con los commits de `main`. Lo más reciente, arriba.
 
-## Sin desplegar (rama `dev`) — panel de clientes
+## Sin desplegar (rama `dev`) — panel: cuentas y entregas
+
+### Cambiado
+- `/panel`: «Centrales» muestra solo las registradas (con dueño); las sin dueño (no reclamadas o nodos rotos con
+  MAC cortada) van a la pestaña «Sin dueño» y ya no cuentan en resumen ni cola. «Cuentas sin central» pasa a
+  «Cuentas»: cada persona una vez, con sus centrales (dueño o familiar), alta y última vez en la app.
+
+### Agregado
+- Vista «Entregas»: la lista de equipos entregados de Pedro (`entregas.json`, fuera de git), con enlace a la cuenta
+  de la app cuando el nombre coincide. `entregas_desde_excel.py` convierte su Excel.
+
+## 2026-12-02 — `75e0572..3e5c165` (en producción 11:43 CST) — panel de clientes
 
 ### Agregado
 - Registro de uso (`uso.py`, SQLite `uso.db`, ruta en `USO_DB`): armados y desarmados con su fuente (sin los

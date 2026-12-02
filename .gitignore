@@ -53,3 +53,6 @@ pending_commands.json.tmp
 
 # Registro de uso del panel (datos de clientes)
 uso.db
+
+# Lista de entregas de Pedro (nombres de clientes)
+entregas.json

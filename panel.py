@@ -22,12 +22,12 @@ import logging
 import os
 import re
 import time
+import unicodedata
 from typing import Dict, List, Optional
 
 from aiohttp import web
 
 import uso
-from firebase_manager import lista_macs
 
 logger = logging.getLogger(__name__)
 
@@ -95,21 +95,19 @@ def _correo(*opciones) -> str:
 
 
 def armar_filas(esp32: dict, usuarios: dict, auth: dict, horarios: dict,
-                resumen: dict, ahora: float) -> dict:
+                resumen: dict, ahora: float, entregas: Optional[list] = None) -> dict:
     """Todo lo que ensena el panel. Sin E/S, para poder probarlo."""
     con_horario = {
         mac
         for h in (horarios or {}).values() if isinstance(h, dict)
         for mac in (h.get("devices") or {})
     }
-    en_alguna = set()
     centrales = []
     for mac, n in (esp32 or {}).items():
         if not isinstance(n, dict):
             continue
         dueno = str(n.get("ownerUid") or "")
         miembros = list((n.get("miembros") or {}).keys())
-        en_alguna.update([dueno, *miembros])
         u = usuarios.get(dueno) or {}
         a = auth.get(dueno) or {}
         tele = n.get("Telemetry") if isinstance(n.get("Telemetry"), dict) else {}
@@ -152,6 +150,8 @@ def armar_filas(esp32: dict, usuarios: dict, auth: dict, horarios: dict,
 
         centrales.append({
             "mac": mac,
+            # Sin ownerUid: nodo que nadie reclamo (o basura: MAC cortada, dos MACs con coma).
+            "registrada": bool(dueno),
             "nombre": n.get("Nombre") or mac,
             "cliente": u.get("userName") or a.get("email") or "(sin dueño)",
             "email": _correo(a.get("email"), u.get("email")),
@@ -178,15 +178,66 @@ def armar_filas(esp32: dict, usuarios: dict, auth: dict, horarios: dict,
             "motivos": motivos,
         })
 
-    sin_central = [
-        {"cliente": u.get("userName") or (auth.get(uid) or {}).get("email") or uid,
-         "email": _correo((auth.get(uid) or {}).get("email"), u.get("email")),
-         "telegram": str(u.get("telegram_id") or ""),
-         "alta": (auth.get(uid) or {}).get("alta")}
-        for uid, u in (usuarios or {}).items()
-        if isinstance(u, dict) and not lista_macs(u.get("Dispositivos")) and uid not in en_alguna
-    ]
-    return {"centrales": centrales, "sin_central": sin_central}
+    # Cuentas: cada persona una vez, con las centrales donde es duena o familiar.
+    suyas: Dict[str, list] = {}
+    for c in centrales:
+        n = esp32[c["mac"]]
+        dueno = str(n.get("ownerUid") or "")
+        if dueno:
+            suyas.setdefault(dueno, []).append({"mac": c["mac"], "rol": "dueno"})
+        for m in (n.get("miembros") or {}):
+            if m != dueno:
+                suyas.setdefault(m, []).append({"mac": c["mac"], "rol": "familia"})
+    cuentas = []
+    for uid in sorted(set(usuarios or {}) | set(auth or {})):
+        u = (usuarios or {}).get(uid)
+        u = u if isinstance(u, dict) else {}
+        a = (auth or {}).get(uid) or {}
+        cuentas.append({
+            "uid": uid,
+            "cliente": u.get("userName") or a.get("email") or uid,
+            "email": _correo(a.get("email"), u.get("email")),
+            "telegram": str(u.get("telegram_id") or ""),
+            "alta": a.get("alta"),
+            "app": a.get("app"),
+            "centrales": suyas.get(uid, []),
+        })
+    return {"centrales": centrales, "cuentas": cuentas,
+            "entregas": cruzar_entregas(entregas or [], cuentas)}
+
+
+def _tokens(texto: str) -> set:
+    """Palabras de 3+ letras sin acentos: 'Jesús Arias' y 'jesus.arias.condor@...' comparten jesus, arias."""
+    t = unicodedata.normalize("NFKD", str(texto or "").lower())
+    t = "".join(ch for ch in t if not unicodedata.combining(ch))
+    return {w for w in re.split(r"[^a-z]+", t) if len(w) >= 3}
+
+
+def cruzar_entregas(entregas: list, cuentas: list) -> list:
+    """A cada entrega le pone la cuenta de la app cuyo nombre o correo contiene su nombre y apellido.
+
+    ponytail: cruce por nombre, sin MAC ni correo en el Excel; solo si hay UNA cuenta que coincide
+    y el nombre tiene 2+ palabras ('condor' a secas coincidiria con media flota).
+    """
+    fichas = [(c["uid"], _tokens(c["cliente"]) | _tokens(c["email"])) for c in cuentas]
+    out = []
+    for e in entregas:
+        nombre = _tokens(e.get("nombre"))
+        hits = [uid for uid, t in fichas if nombre <= t] if len(nombre) >= 2 else []
+        out.append({**e, "uid": hits[0] if len(hits) == 1 else None})
+    return out
+
+
+ENTREGAS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "entregas.json")
+
+
+def _leer_entregas() -> list:
+    """entregas.json (fuera de git: nombres de clientes), sacado del Excel de entregas de Pedro."""
+    try:
+        with open(ENTREGAS, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return []
 
 
 def _leer(firebase) -> dict:
@@ -198,6 +249,7 @@ def _leer(firebase) -> dict:
         ref("Horarios").get() or {},
         uso.resumen(),
         time.time(),
+        _leer_entregas(),
     )
     datos["registro_desde"] = uso.desde()
     datos["generado"] = int(time.time())
@@ -471,6 +523,14 @@ body.mini .cuerpo{margin-left:112px}
 .vacio{padding:24px;text-align:center;color:var(--tx2)}
 .sc .th,.sc .fila{grid-template-columns:minmax(140px,1fr) minmax(120px,1fr) minmax(140px,1fr);cursor:default}
 .sc .fila:hover{background:none}
+.cu-t .th,.cu-t .fila{grid-template-columns:minmax(170px,1.2fr) minmax(220px,2fr) 96px 104px 124px}
+.en-t .th,.en-t .fila{grid-template-columns:minmax(160px,1.1fr) minmax(150px,1fr) 112px minmax(180px,1.6fr) minmax(130px,1fr)}
+.sc small{display:block;color:var(--tx2);font-size:12px}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:10px;background:rgba(255,255,255,.06);font-size:12px;color:inherit;text-decoration:none;white-space:nowrap}
+.sc a.chip{text-decoration:none}
+a.chip:hover{background:rgba(255,122,26,.2)}
+.chip i{font-style:normal;color:var(--tx2)}
 
 /* Ficha: cajón a la derecha */
 .velo{position:fixed;inset:0;z-index:9;background:rgba(0,0,0,.6);display:none}
@@ -513,7 +573,7 @@ body.abierta .ficha,body.abierta .velo{display:block}
  .pliega{display:none}.lado .t{opacity:1!important}body.mini .cuerpo{margin-left:0}
  .lado,body.mini .lado{top:auto;left:0;right:0;bottom:0;width:auto;border-radius:20px 20px 0 0;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:#161514;overflow:visible}
  .logo,.ayuda{display:none}
- .nav{grid-template-columns:repeat(4,1fr)}
+ .nav{grid-template-columns:repeat(5,1fr)}
  .nav a{flex-direction:column;gap:4px;padding:4px;font-size:12px;line-height:1.25;text-align:center;position:relative}
  .nav [aria-current]{background:none}
  .nav .n{position:absolute;top:0;left:50%;margin-left:8px;min-width:20px;height:20px;padding:0 4px}
@@ -551,7 +611,8 @@ body.abierta .ficha,body.abierta .velo{display:block}
   <a href="#resumen"><span class="cu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></span><span class="t">Resumen</span></a>
   <a href="#llamar"><span class="cu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg></span><span class="t">Por llamar</span><span class="n num" id="nav-n" hidden></span></a>
   <a href="#centrales"><span class="cu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg></span><span class="t">Centrales</span></a>
-  <a href="#cuentas"><span class="cu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4"/><path d="M2 21a8 8 0 0 1 13-6M17 16l5 5M22 16l-5 5"/></svg></span><span class="largo t">Cuentas sin central</span><span class="corto">Sin central</span></a>
+  <a href="#cuentas"><span class="cu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4"/><path d="M2 21a8 8 0 0 1 13-6M17 16l5 5M22 16l-5 5"/></svg></span><span class="t">Cuentas</span></a>
+  <a href="#entregas"><span class="cu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10"/></svg></span><span class="t">Entregas</span></a>
  </nav>
  <button class="pliega" id="pliega" aria-label="Plegar menú"><span class="cu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></span><span class="t">Plegar menú</span></button>
 </aside>
@@ -591,10 +652,16 @@ body.abierta .ficha,body.abierta .velo{display:block}
  <div class="glosa fila-g" aria-hidden="true"></div>
 </section>
 
-<section class="tj sc" id="v-cuentas" aria-label="Cuentas sin central" hidden>
- <div class="cab"><div><h3 id="nsc"></h3><div class="sub">Se registraron pero no tienen central.</div></div></div>
- <div class="th" aria-hidden="true"><span>Cliente</span><span>Alta</span><span>Contacto</span></div>
- <div id="sc"></div>
+<section class="tj sc cu-t" id="v-cuentas" aria-label="Cuentas" hidden>
+ <div class="cab"><div class="tabs" id="tabs-cu" role="toolbar" aria-label="Filtrar cuentas"></div></div>
+ <div class="th" aria-hidden="true"><span>Cliente</span><span>Centrales</span><span>Alta</span><span>Abrió la app</span><span>Contacto</span></div>
+ <div id="l-cuentas"></div>
+</section>
+
+<section class="tj sc en-t" id="v-entregas" aria-label="Entregas" hidden>
+ <div class="cab"><div><h3 id="n-en"></h3><div class="sub">Lista de Pedro. «Cuenta» enlaza con la app cuando el nombre coincide.</div></div></div>
+ <div class="th" aria-hidden="true"><span>Cliente</span><span>Equipo</span><span>Cambio</span><span>Situación</span><span>Cuenta</span></div>
+ <div id="l-entregas"></div>
 </section>
 </main>
 </div>
@@ -603,13 +670,16 @@ body.abierta .ficha,body.abierta .velo{display:block}
 <div class="tip" id="tip" hidden></div>
 <div class="pop" id="pop" role="dialog" aria-label="Contactar" hidden></div>
 <script>
-const D=__DATOS__,AHORA=D.generado,C=D.centrales,S=D.sin_central,DIA=86400,REG=D.registro_desde;
+const D=__DATOS__,AHORA=D.generado,DIA=86400,REG=D.registro_desde;
+// Registradas = con dueño. Las sin dueño (no reclamadas o nodos rotos) no cuentan en resumen ni cola.
+const TODAS=D.centrales,C=TODAS.filter(r=>r.registrada),SD=TODAS.filter(r=>!r.registrada),CU=D.cuentas||[],EN=D.entregas||[];
+const PORMAC=Object.fromEntries(TODAS.map(r=>[r.mac,r]));
 // Con menos de 30 días de registro, «no ha armado» puede ser solo falta de datos.
 const JOVEN=!REG||AHORA-REG<30*DIA,DREG=REG?Math.floor((AHORA-REG)/DIA):0;
 const NOM={activo:"Activa",riesgo:"En riesgo",dormido:"Dormida",sin_conexion:"Sin conexión"};
 const NOMS={activo:"Activas",riesgo:"En riesgo",dormido:"Dormidas",sin_conexion:"Sin conexión"};
 const FU={remote:"App o Telegram",schedule:"Horario",keypad:"Teclado",alexa:"Alexa","?":"Otro"};
-const VISTAS={resumen:["Resumen","Resumen de la flota"],llamar:["Por llamar","Cola de llamadas"],centrales:["Centrales","Todas las centrales"],cuentas:["Cuentas sin central","Cuentas sin central"]};
+const VISTAS={resumen:["Resumen","Resumen de la flota"],llamar:["Por llamar","Cola de llamadas"],centrales:["Centrales","Centrales registradas"],cuentas:["Cuentas","Cuentas de la app"],entregas:["Entregas","Equipos entregados"]};
 const URG=/sin conexión|falsas|sin señal|se cae/i;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -635,7 +705,7 @@ function razones(r){const a=[];
   else if(!r.ult_armado&&!JOVEN)a.push({t:"Nunca ha armado",u:true})}
  r.motivos.forEach(m=>a.push({t:m,u:URG.test(m)}));
  return a.sort((x,y)=>y.u-x.u)}
-C.forEach(r=>{r.pulso=r.pulso&&r.pulso.length===30?r.pulso:Array(30).fill(0);
+TODAS.forEach(r=>{r.pulso=r.pulso&&r.pulso.length===30?r.pulso:Array(30).fill(0);
  r.sil=r.ult_armado?dias(r.ult_armado):null;r.off=r.visto?dias(r.visto):30;r.R=razones(r);
  r.p=({sin_conexion:100,dormido:25,riesgo:15,activo:0}[r.estado])+(r.falsas_30d>=2?60:0)+(r.caidas_30d>=10?30:0)
   +r.R.filter(x=>x.u).length*10+r.R.length*3});
@@ -719,16 +789,14 @@ function fijo(){
  if(JOVEN)$("nota").innerHTML=`<p class="nota">Registro desde el ${REG?fecha(REG):"día de hoy"}: hasta cumplir 30 días, «no arma» aún no cuenta para la cola.</p>`;
  $("yo").textContent="__USUARIO__";
  $("act").textContent="Datos de las "+new Date(AHORA*1000).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
- $("nsc").textContent=pl(S.length,"cuenta","cuentas");
- $("sc").innerHTML=S.map(r=>`<div class="fila"><span class="quien"><b>${esc(r.cliente)}</b></span><span>${r.alta?hace(r.alta)+" · "+fecha(r.alta):"Sin fecha"}</span><span class="cto">${contacto(r)}</span></div>`).join("")
-  ||'<div class="vacio">Todas las cuentas tienen central.</div>';
+ $("n-en").textContent=`${pl(EN.length,"entrega","entregas")} · ${EN.filter(e=>e.uid).length} con cuenta en la app`;
 }
 
 // Navegación por hash: #vista o #vista/MAC (la ficha). Un #MAC a secas abre esa central.
-let vista="resumen",sel=null,filtro="todos",orden="p";
+let vista="resumen",sel=null,filtro="todos",filtroCu="todas",orden="p";
 function ruta(){let [v,m]=decodeURIComponent(location.hash.slice(1)).split("/");
- if(!VISTAS[v]){m=v;v=C.some(r=>r.mac===m)?"centrales":"resumen"}
- vista=v;sel=C.some(r=>r.mac===m)?m:null;pinta()}
+ if(!VISTAS[v]){m=v;v=PORMAC[m]?"centrales":"resumen"}
+ vista=v;sel=PORMAC[m]?m:null;pinta()}
 const ir=h=>{if(location.hash===h)ruta();else location.hash=h};
 
 function kpis(){
@@ -762,12 +830,30 @@ function listas(){
  if(vista==="resumen"){const o=orden;orden="p";$("l-top").innerHTML=filas(ordenar(pendientes()).slice(0,5),"Cola vacía: nadie espera tu llamada.");orden=o}
  if(vista==="llamar")$("l-llamar").innerHTML=filas(ordenar(C.filter(r=>r.R.length&&ok(r))),q?nada:"Cola vacía: nadie espera tu llamada.");
  if(vista==="centrales"){
-  $("tabs").innerHTML=[["todos","Todas",C.length],...["activo","riesgo","dormido","sin_conexion"].map(e=>[e,NOMS[e],cuenta(e)])]
-   .map(([k,t,n])=>`<button class="tab" data-f="${k}" aria-pressed="${filtro===k}">${t}<span class="n num">${n}</span></button>`).join("");
-  $("l-centrales").innerHTML=filas(ordenar(C.filter(r=>(filtro==="todos"||r.estado===filtro)&&ok(r))),nada)}}
+  $("tabs").innerHTML=[["todos","Todas",C.length],...["activo","riesgo","dormido","sin_conexion"].map(e=>[e,NOMS[e],cuenta(e)]),["sin_dueno","Sin dueño",SD.length]]
+   .map(([k,t,n])=>`<button class="tab" data-f="${k}" aria-pressed="${filtro===k}"${k==="sin_dueno"?' data-tip="Nadie la ha reclamado en la app, o es un registro roto (MAC cortada)"':""}>${t}<span class="n num">${n}</span></button>`).join("");
+  $("l-centrales").innerHTML=filas(ordenar(filtro==="sin_dueno"?SD.filter(ok):C.filter(r=>(filtro==="todos"||r.estado===filtro)&&ok(r))),nada)}
+ if(vista==="cuentas"){
+  const okc=c=>!q||[c.cliente,c.email,...c.centrales.map(x=>PORMAC[x.mac].nombre+" "+x.mac)].join(" ").toLowerCase().includes(q);
+  const F={todas:()=>true,con:c=>c.centrales.length,sin:c=>!c.centrales.length};
+  $("tabs-cu").innerHTML=[["todas","Todas"],["con","Con central"],["sin","Sin central"]]
+   .map(([k,t])=>`<button class="tab" data-fc="${k}" aria-pressed="${filtroCu===k}">${t}<span class="n num">${CU.filter(F[k]).length}</span></button>`).join("");
+  $("l-cuentas").innerHTML=CU.filter(c=>F[filtroCu](c)&&okc(c)).sort((a,b)=>b.centrales.length-a.centrales.length||a.cliente.localeCompare(b.cliente)).map(c=>`<div class="fila">
+   <span class="quien"><span><b>${esc(c.cliente)}</b><small>${esc(c.email||"sin correo")}</small></span></span>
+   <span class="chips">${c.centrales.map(x=>{const r=PORMAC[x.mac];return `<a class="chip" href="#centrales/${encodeURIComponent(x.mac)}"><span class="est ${r.estado}" title="${NOM[r.estado]}"></span>${esc(r.nombre)}${x.rol==="familia"?"<i>familiar</i>":""}</a>`}).join("")||'<span class="mu">Sin central</span>'}</span>
+   <span>${c.alta?fecha(c.alta):"—"}</span><span>${hace(c.app)}</span><span class="cto">${contacto(c)}</span></div>`).join("")||`<div class="vacio">${nada}</div>`}
+ if(vista==="entregas"){
+  const oke=e=>!q||Object.values(e).join(" ").toLowerCase().includes(q),porUid=Object.fromEntries(CU.map(c=>[c.uid,c]));
+  $("l-entregas").innerHTML=EN.filter(oke).map(e=>{const c=porUid[e.uid];return `<div class="fila">
+   <span class="quien"><span><b>${esc(e.nombre)}</b><small>${esc(e.siglas||"")}</small></span></span>
+   <span>${esc(e.equipo||"—")}<small>${e.cuantos?pl(e.cuantos,"equipo","equipos"):""}</small></span>
+   <span>${/^solicit/i.test(e.cambio||"")?'<span class="mot urg">Pidió cambio</span>':'<span class="mu">No</span>'}</span>
+   <span>${esc(e.situacion||"—")}${e.retro?`<small>Retro: ${esc(e.retro)}</small>`:""}</span>
+   <span>${c?`<a class="chip" href="#cuentas" data-q="${esc(c.email||c.cliente)}">${esc(c.cliente)} · ${pl(c.centrales.length,"central","centrales")}</a>`:'<span class="mu">Sin cuenta</span>'}</span></div>`}).join("")
+   ||`<div class="vacio">${q?nada:"Falta cargar entregas.json en el servidor."}</div>`}}
 
 function ficha(){
- const r=C.find(x=>x.mac===sel),el=$("ficha");
+ const r=PORMAC[sel],el=$("ficha");
  const fus=Object.entries(r.fuentes_30d||{}).sort((a,b)=>b[1]-a[1]).map(([k,n])=>[FU[k]||k,n]),mf=Math.max(1,...fus.map(f=>f[1]));
  const w=r.rssi==null?0:r.rssi>-60?4:r.rssi>-70?3:r.rssi>=-80?2:1,h=hecho(r);
  const dato=(t,v,x)=>`<div><dt>${t}</dt><dd>${v}${x?`<small>${x}</small>`:""}</dd></div>`;
@@ -809,11 +895,13 @@ document.addEventListener("click",e=>{
  const c=e.target.closest("[data-c]");if(c){contactar(c);return}
  if(!pop.hidden&&!e.target.closest("#pop"))pop.hidden=true;
  const f=e.target.closest("[data-f]");if(f){filtro=f.dataset.f;if(f.tagName==="BUTTON")listas()}
+ const fc=e.target.closest("[data-fc]");if(fc){filtroCu=fc.dataset.fc;listas()}
+ const dq=e.target.closest("[data-q]");if(dq){$("q").value=dq.dataset.q;busca.classList.add("abierto");filtroCu="todas"}
  const fila=e.target.closest(".fila");
  if(fila&&!e.target.closest("a,button")){const a=fila.querySelector(".quien a");if(a)ir(a.getAttribute("href"))}});
 document.addEventListener("change",e=>{if(e.target.classList.contains("ord")){orden=e.target.value;listas()}});
 $("velo").onclick=cerrar;
-$("q").oninput=()=>{if(vista==="llamar"||vista==="centrales")listas();else if($("q").value){filtro="todos";ir("#centrales")}};
+$("q").oninput=()=>{if(vista!=="resumen")listas();else if($("q").value){filtro="todos";ir("#centrales")}};
 addEventListener("keydown",e=>{
  if(e.key==="Escape"){if(!pop.hidden){pop.hidden=true;return}if(document.activeElement===$("q")){$("q").blur();return}if(sel)cerrar()}
  if(e.key==="/"&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();abreBusca()}});
