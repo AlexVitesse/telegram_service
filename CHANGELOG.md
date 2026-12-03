@@ -3,7 +3,13 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Una entrada por día de despliegue,
 con los commits de `main`. Lo más reciente, arriba.
 
-## Sin desplegar (rama `dev`) — entregas editables en el panel
+## Sin desplegar (rama `dev`) — `e6f3d8c`
+
+### Cambiado
+- Encuesta: si falta `TELEGRAM_ADMIN_CHAT_ID`, el aviso de 2★ o menos deja un warning en el log en vez de perderse
+  en silencio.
+
+## 2026-12-02 — `831f62d..7ca947a` (en producción ≈19:50 CST) — entregas editables en el panel
 
 ### Agregado
 - `/panel` → Entregas: lápiz por fila para cambiar «Cambio» (No ha solicitado / Solicitó cambio / Cambio entregado),
