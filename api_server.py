@@ -760,6 +760,7 @@ class ApiSenti:
     async def _avisar_encuesta_mala(self, uid: str, estrellas: int, comentario: str) -> None:
         admin = config.telegram.admin_chat_id
         if not admin or not hasattr(self._bot, "send_message"):
+            logger.warning("Encuesta de %d★ de %s sin aviso: falta TELEGRAM_ADMIN_CHAT_ID", estrellas, uid)
             return
         try:
             u = await asyncio.to_thread(self._firebase.db.reference(f"Usuarios/{uid}").get) or {}
