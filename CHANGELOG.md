@@ -3,7 +3,7 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Una entrada por día de despliegue,
 con los commits de `main`. Lo más reciente, arriba.
 
-## Sin desplegar (rama `dev`) — `e6f3d8c`
+## 2026-12-17 — `7ca947a..ca463dc` (en producción ≈15:11 CST) — tiempo de sirena y horario con `source`
 
 ### Agregado
 - Tiempo de sirena (17-dic): la app escribe `TiempoSirena` (minutos, 0 = hasta que la apaguen, 0..240) y el VPS
