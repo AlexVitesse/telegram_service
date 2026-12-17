@@ -5,6 +5,10 @@ con los commits de `main`. Lo más reciente, arriba.
 
 ## Sin desplegar (rama `dev`) — `e6f3d8c`
 
+### Agregado
+- Tiempo de sirena (17-dic): la app escribe `TiempoSirena` (minutos, 0 = hasta que la apaguen, 0..240) y el VPS
+  manda `set_siren_time {"min"}` a la central (encolado si está sin conexión), en cambio directo y en patch.
+
 ### Cambiado
 - Encuesta: si falta `TELEGRAM_ADMIN_CHAT_ID`, el aviso de 2★ o menos deja un warning en el log en vez de perderse
   en silencio.

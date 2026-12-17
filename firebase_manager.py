@@ -501,6 +501,12 @@ class FirebaseManager:
                     logger.info(f"Comando de App: MODO BENGALA PREGUNTA para {device_id}")
                     self.mqtt_handler.send_command(cmd=Command.SET_BENGALA_MODE.value, args={"mode": 1}, device_id=device_id)
 
+            elif command_key == 'TiempoSirena':
+                minutos = self._minutos_sirena(event.data)
+                if minutos is not None:
+                    logger.info(f"Comando de App: TIEMPO DE SIRENA {minutos} min para {device_id}")
+                    self.mqtt_handler.send_set_siren_time(minutes=minutos, device_id=device_id)
+
             elif command_key == 'Tiempo_Bomba':
                 self._avisar_tiempo_fuera_de_rango(device_id, event.data)
                 if isinstance(event.data, (int, float)) and event.data >= 10:
@@ -535,6 +541,14 @@ class FirebaseManager:
                             self._last_known_values[device_id]['Tiempo_Bomba'] = tiempo_bomba
                         else:
                             logger.debug(f"Tiempo_Bomba sin cambio para {device_id}: {tiempo_bomba}")
+
+                # TiempoSirena (min; 0 = hasta que la apaguen), si cambió
+                if 'TiempoSirena' in event.data:
+                    minutos = self._minutos_sirena(event.data['TiempoSirena'])
+                    if minutos is not None and self._last_known_values[device_id].get('TiempoSirena') != minutos:
+                        logger.info(f"Comando de App (patch): TIEMPO DE SIRENA {minutos} min para {device_id}")
+                        self.mqtt_handler.send_set_siren_time(minutes=minutos, device_id=device_id)
+                        self._last_known_values[device_id]['TiempoSirena'] = minutos
 
                 # Procesar ModoBengala si viene en el diccionario Y cambió
                 if 'ModoBengala' in event.data:
@@ -842,6 +856,13 @@ class FirebaseManager:
             logger.error(f"Error recalculando horarios: {e}")
 
     @staticmethod
+    @staticmethod
+    def _minutos_sirena(valor):
+        """TiempoSirena valido (0..240 min, 0 = sin tope) o None."""
+        if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+            return None
+        return int(valor) if 0 <= valor <= 240 else None
+
     def _avisar_tiempo_fuera_de_rango(device_id: str, valor) -> None:
         """La app deja elegir 0-180 s; aqui se descarta lo menor de 10 y el
         firmware solo acepta 10-300. Antes se descartaba en silencio: la app

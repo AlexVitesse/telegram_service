@@ -835,6 +835,11 @@ class MqttHandler:
         return self.send_command(Command.SET_EXIT_TIME.value, {"seconds": seconds},
                                  device_id=device_id, queue_if_offline=True)
 
+    def send_set_siren_time(self, minutes: int, device_id: str = None) -> bool:
+        """Minutos de sirena por alarma (0 = hasta que la apaguen). Encolado si offline."""
+        return self.send_command(Command.SET_SIREN_TIME.value, {"min": minutes},
+                                 device_id=device_id, queue_if_offline=True)
+
     def send_set_bengala_mode(self, mode: int, device_id: str = None) -> bool:
         """
         Configura el modo de bengala.

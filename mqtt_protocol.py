@@ -96,6 +96,7 @@ class Command(str, Enum):
     ACTIVATE_BENGALA = "activate_bengala"
     DEACTIVATE_BENGALA = "deactivate_bengala"
     SET_BENGALA_MODE = "set_bengala_mode"
+    SET_SIREN_TIME = "set_siren_time"  # {"min": 0..240}; 0 = hasta que la apaguen
     GET_STATUS = "get_status"
     GET_SENSORS = "get_sensors"
     SET_SCHEDULE = "set_schedule"
