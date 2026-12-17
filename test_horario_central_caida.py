@@ -50,7 +50,7 @@ def test_caida_de_dias_no_recibe_comandos():
     # Al volver avisa la reconexion y el comando vuelve a salir.
     assert s.device_manager.update_telemetry_time("C8") is True
     asyncio.run(s._scheduled_disarm("C8"))
-    s.mqtt.send_disarm.assert_called_once_with("C8")
+    s.mqtt.send_disarm.assert_called_once_with("C8", source="schedule")
 
 
 def test_recien_callada_no_se_siembra():

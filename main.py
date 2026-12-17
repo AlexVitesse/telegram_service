@@ -200,7 +200,7 @@ class AlarmBridgeService:
         logger.info(f"Desactivacion automatica programada para {device_id}")
 
         self._pending_scheduled[device_id] = ("disarm", _time.time())
-        self.mqtt.send_disarm(device_id)
+        self.mqtt.send_disarm(device_id, source="schedule")
 
     async def _scheduled_reminder(self, device_id: str, action: str, minutes: int):
         """

@@ -38,7 +38,8 @@ PENDING_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pending
 #: caduca. Una central que vuelve a los 3 dias tiene que recibir el horario
 #: que se le cambio, no el que tenia. El resto sigue caducando a las 24 h.
 COMANDOS_CONFIG = (Command.SET_SCHEDULE.value, Command.SET_BENGALA_MODE.value,
-                   Command.SET_EXIT_TIME.value, Command.LOCAL_ROTATE.value)
+                   Command.SET_EXIT_TIME.value, Command.LOCAL_ROTATE.value,
+                   Command.SET_SIREN_TIME.value)
 
 #: De estos no basta con publicar: se quedan en la cola (sin caducar) hasta el
 #: cmd_ack de la central y se reenvian cada REENVIO_SIN_ACK_S. El cambio de
@@ -764,9 +765,11 @@ class MqttHandler:
         """Envia comando para armar el sistema"""
         return self.send_command(Command.ARM.value, device_id=device_id)
 
-    def send_disarm(self, device_id: str = None) -> bool:
-        """Envia comando para desarmar el sistema"""
-        return self.send_command(Command.DISARM.value, device_id=device_id)
+    def send_disarm(self, device_id: str = None, source: str = None) -> bool:
+        """Envia comando para desarmar el sistema. source="schedule": la central
+        lo ignora si hay una intrusion sin atender (firmware 17-dic)."""
+        return self.send_command(Command.DISARM.value, {"source": source} if source else None,
+                                 device_id=device_id)
 
     def send_trigger_alarm(self, device_id: str = None) -> bool:
         """Envia comando para activar alarma"""
